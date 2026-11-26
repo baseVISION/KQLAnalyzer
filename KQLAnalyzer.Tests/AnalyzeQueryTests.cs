@@ -68,6 +68,95 @@ public class AnalyzeQueryTests
     }
 
     [Fact]
+    public void CustomTableOverridesExistingTable()
+    {
+        var globals = kqlEnvironments["sentinel"].ToGlobalState();
+        var localData = new LocalData
+        {
+            Tables = new Dictionary<string, TableDetails>
+            {
+                ["AzureDiagnostics"] = new TableDetails
+                {
+                    ["TimeGenerated"] = "datetime",
+                    ["CustomColumn"] = "string",
+                },
+            },
+        };
+
+        var results = KustoAnalyzer.AnalyzeQuery("AzureDiagnostics", globals, localData);
+        Assert.Empty(results.ParsingErrors);
+        Assert.Equal(
+            new Dictionary<string, string>
+            {
+                ["TimeGenerated"] = "datetime",
+                ["CustomColumn"] = "string",
+            },
+            results.OutputColumns
+        );
+
+        var envColumnResults = KustoAnalyzer.AnalyzeQuery(
+            "AzureDiagnostics | project TenantId",
+            globals,
+            localData
+        );
+        Assert.Contains(
+            envColumnResults.ParsingErrors,
+            e => e.Code == "KS142" && e.Message.Contains("TenantId")
+        );
+    }
+
+    [Fact]
+    public void SimpleQuery()
+    {
+        var results = AnalyzeFromJson("test_data/simple_query.json");
+        Assert.Empty(results.ParsingErrors);
+        Assert.Equal(new Dictionary<string, string> { ["a"] = "bool" }, results.OutputColumns);
+    }
+
+    [Fact]
+    public void SimpleQueryDefaultTables()
+    {
+        var results = AnalyzeFromJson("test_data/simple_query_using_default_tables.json");
+        Assert.Empty(results.ParsingErrors);
+        Assert.Equal(new Dictionary<string, string> { ["a"] = "string" }, results.OutputColumns);
+    }
+
+    [Fact]
+    public void SimpleQueryCustomTables()
+    {
+        var results = AnalyzeFromJson("test_data/custom_table.json");
+        Assert.Empty(results.ParsingErrors);
+        Assert.Equal(new Dictionary<string, string> { ["Value"] = "string" }, results.OutputColumns);
+    }
+
+    [Fact]
+    public void SentinelNoFileProfile()
+    {
+        var results = AnalyzeFromJson("test_data/sentinel_no_fileprofile.json");
+        Assert.Contains(results.ParsingErrors, e => e.Code == "KS211" && e.Message.Contains("FileProfile"));
+    }
+
+    [Fact]
+    public void FileProfile()
+    {
+        var results = AnalyzeFromJson("test_data/fileprofile.json");
+        Assert.Empty(results.ParsingErrors);
+        Assert.Contains(results.OutputColumns, e => e.Key == "Issuer");
+        Assert.Contains(results.OutputColumns, e => e.Key == "SHA1");
+        Assert.Contains(results.OutputColumns, e => e.Key == "SHA11");
+        Assert.Contains(results.OutputColumns, e => e.Key == "Foo");
+    }
+
+    [Fact]
+    public void TabularFunction()
+    {
+        var results = AnalyzeFromJson("test_data/tabular_function.json");
+        Assert.Empty(results.ParsingErrors);
+        Assert.Equal(new Dictionary<string, string> { ["output_foo"] = "string" }, results.OutputColumns);
+        Assert.Equal(new List<string> { "MyFunction" }, results.ReferencedFunctions);
+    }
+
+    [Fact]
     public void ReplaceStringWithVerbatimBackslashAndEmptyDoubleQuotedLiteral()
     {
         var query = """print x = replace_string("abc", @"\", "")""";
